@@ -1,0 +1,32 @@
+# ==============================================================================
+# PyTorch / CUDA: CHECK `nvidia-smi` FIRST, then install matching PyTorch wheel!
+# Example (CUDA 12.4):
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu124
+# Example (CUDA 12.1):
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu121
+# Example (CUDA 11.8):
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cu118
+# See README.md for full nvidia-smi compatibility guidance.
+# ==============================================================================
+
+# --- Core pipeline & audio DSP ---
+PyYAML>=6.0.1
+numpy>=1.24,<2.3
+scipy>=1.10
+soundfile>=0.12.1
+pyloudnorm>=0.1.1
+
+# --- Stage 1: YouTube search & download ---
+yt-dlp>=2024.10.22
+
+# --- Stage 2: Vocal separation (UVR5 preferred, Demucs htdemucs fallback) & Silero VAD ---
+silero-vad>=5.1.2
+onnxruntime-gpu>=1.18.0
+audio-separator>=0.18.0
+demucs>=4.0.1
+
+# --- Stage 3 & 4: Optional RVC Python inference wrapper ---
+# Recommended in Python 3.10 / 3.11 venv alongside Applio or RVC-WebUI.
+# Uncomment if installing rvc-python directly in the same environment:
+# rvc-python>=0.1.5
+# faiss-cpu>=1.7.4

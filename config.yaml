@@ -1,0 +1,197 @@
+# ==============================================================================
+# AI Film RVC Voice Pipeline - Configuration
+# ==============================================================================
+# - Tu dong sinh boi run_all.py neu chua ton tai.
+# - Khai bao san 6 nhan vat: domixi, nhism, rambo, qnt, thayonip, snake.
+# - Dataset audio: mono WAV 40000 Hz (co the doi sang 48000 neu model RVC 48k).
+# - Chi su dung tu lieu co quyen/duoc dong thuan hop phap (xem README.md).
+# ==============================================================================
+
+project:
+  name: ai_film_rvc
+  sample_rate_dataset: 40000
+  sample_rate_export: 48000
+  device: auto
+  gpu_id: 0
+  paths:
+    raw_downloads: raw_downloads
+    separated: separated
+    dataset: dataset
+    dataset_review: dataset_review
+    models: models
+    scenes_vo: scenes_vo
+    timeline: timeline
+    outputs_lines: outputs/lines
+    outputs_mix: outputs/mix
+fetch:
+  max_results_per_query: 6
+  max_raw_minutes_per_character: 25
+  min_video_duration_sec: 90
+  max_video_duration_sec: 7200
+  segment_sec: 180
+  audio_format: wav
+  sleep_interval_sec: 2
+  exclude_keywords:
+  - remix
+  - karaoke
+  - music video
+  - mv official
+  - nhạc chế
+  - cover
+  - nonstop
+  - edm
+  - beats
+  - rap battle
+  cookies_from_browser: null
+  yt_dlp_extra_args: []
+separation:
+  engine: auto
+  uvr5:
+    backend: audio_separator
+    model_filename: UVR-MDX-NET-Inst_HQ_3.onnx
+    custom_cmd: null
+  demucs:
+    model: htdemucs
+    shifts: 1
+    overlap: 0.25
+dataset_filter:
+  vad_engine: silero
+  allow_energy_vad_fallback: false
+  min_clip_sec: 3.0
+  max_clip_sec: 10.0
+  pad_ms: 120
+  vad_threshold: 0.5
+  min_speech_ratio: 0.55
+  max_clipping_ratio: 0.001
+  max_consecutive_clips: 6
+  min_rms_db: -38.0
+  max_peak_db: -0.1
+  min_snr_db: 12.0
+  max_dc_offset: 0.05
+rvc:
+  trainer_backend: applio
+  infer_backend: rvc_python
+  repo_dir: ''
+  f0_method: rmvpe
+  sample_rate: 40000
+  epochs: 200
+  batch_size: 8
+  save_every_epoch: 25
+  custom_train_cmd: null
+  custom_infer_cmd: null
+  default_params:
+    pitch: 0
+    index_rate: 0.75
+    rms_mix_rate: 0.25
+    protect: 0.33
+    gain_db: 0.0
+bootstrap:
+  allow_passthrough_vo: true
+export:
+  sample_rate: 48000
+  channels: 1
+  subtype: PCM_16
+  target_lufs: -16.0
+  true_peak_db: -1.0
+  lra: 11.0
+  fade_ms: 15.0
+  overlap_mode: mix_safe
+  overlap_duck_db: -3.5
+  use_ffmpeg_loudnorm_fallback: true
+characters:
+  domixi:
+    display_name: Độ Mixi
+    min_clean_minutes: 5
+    pitch: 0
+    index_rate: 0.75
+    rms_mix_rate: 0.25
+    protect: 0.33
+    gain_db: 0.0
+    model_dir: models/domixi
+    model_pth: models/domixi/domixi.pth
+    model_index: models/domixi/domixi.index
+    queries:
+    - Độ Mixi nói chuyện tâm sự không nhạc nền
+    - Độ Mixi talkshow podcast phỏng vấn
+    - MixiGaming tâm sự đêm khuya giọng rõ
+    - Độ Mixi chia sẻ chuyện đời stream talk
+  nhism:
+    display_name: Nhism Refund Gaming
+    min_clean_minutes: 5
+    pitch: 0
+    index_rate: 0.75
+    rms_mix_rate: 0.25
+    protect: 0.33
+    gain_db: 0.0
+    model_dir: models/nhism
+    model_pth: models/nhism/nhism.pth
+    model_index: models/nhism/nhism.index
+    queries:
+    - Nhism Refund Gaming nói chuyện stream talk
+    - Nhism tâm sự không nhạc nền
+    - Nhism nói chuyện một mình giọng rõ
+    - Nhism phỏng vấn talkshow
+  rambo:
+    display_name: Rambo Refund Gaming
+    min_clean_minutes: 5
+    pitch: 0
+    index_rate: 0.75
+    rms_mix_rate: 0.25
+    protect: 0.33
+    gain_db: 0.0
+    model_dir: models/rambo
+    model_pth: models/rambo/rambo.pth
+    model_index: models/rambo/rambo.index
+    queries:
+    - Rambo Refund Gaming tâm sự nói chuyện
+    - Rambo stream talk không nhạc nền
+    - Rambo chia sẻ tâm sự giọng rõ
+    - Rambo phỏng vấn talkshow
+  qnt:
+    display_name: QNT Refund Gaming
+    min_clean_minutes: 5
+    pitch: 0
+    index_rate: 0.75
+    rms_mix_rate: 0.25
+    protect: 0.33
+    gain_db: 0.0
+    model_dir: models/qnt
+    model_pth: models/qnt/qnt.pth
+    model_index: models/qnt/qnt.index
+    queries:
+    - QNT Refund Gaming nói chuyện stream solo
+    - QNT tâm sự nói chuyện một mình
+    - QNT talkshow không nhạc nền
+    - QNT chia sẻ chuyện đời giọng rõ
+  thayonip:
+    display_name: Thầy Onip Refund Gaming
+    min_clean_minutes: 5
+    pitch: 0
+    index_rate: 0.75
+    rms_mix_rate: 0.25
+    protect: 0.33
+    gain_db: 0.0
+    model_dir: models/thayonip
+    model_pth: models/thayonip/thayonip.pth
+    model_index: models/thayonip/thayonip.index
+    queries:
+    - Thầy Onip Refund Gaming nói chuyện stream solo
+    - Thầy Onip tâm sự không nhạc nền
+    - Onip Refund Gaming nói chuyện một mình
+    - Thầy Onip chia sẻ talkshow giọng rõ
+  snake:
+    display_name: Snake Refund Gaming
+    min_clean_minutes: 5
+    pitch: 0
+    index_rate: 0.75
+    rms_mix_rate: 0.25
+    protect: 0.33
+    gain_db: 0.0
+    model_dir: models/snake
+    model_pth: models/snake/snake.pth
+    model_index: models/snake/snake.index
+    queries:
+    - Snake Refund Gaming nói chuyện stream solo
+    - Snake Refund Gaming tâm sự không nhạc nền
+    - Snake nói chuyện một mình giọng rõ
+    - Snake Refund phỏng vấn talkshow

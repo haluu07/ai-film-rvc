@@ -1,0 +1,11 @@
+Dat cac file thu am dien xuat goc (Voice-Over) tai thu muc nay.
+- Dinh dang khuyen nghi: WAV PCM 16-bit/24-bit, mono, 48kHz, thu kho it vang va it nhieu.
+- Ten file trung voi cot `vo_file` trong `timeline/shots.csv`, vi du:
+  - s01_d01_domixi.wav
+  - s01_d02_nhism.wav
+  - s01_d03_rambo.wav
+  - s01_d04_qnt.wav
+  - s01_d05_thayonip.wav
+  - s01_d06_snake.wav
+  - s01_d07_domixi.wav
+  - s01_d08_rambo.wav

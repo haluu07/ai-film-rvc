@@ -1,0 +1,44 @@
+# Python caches & virtual environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# Runtime state & logs
+state.json
+state.json.tmp
+outputs/pipeline.log
+
+# Downloaded raw audio & temp folders
+raw_downloads/**/*.wav
+raw_downloads/**/*.mp3
+raw_downloads/**/*.m4a
+raw_downloads/**/*.webm
+raw_downloads/**/_tmp/
+
+# Separated vocals & temp folders
+separated/**/*.wav
+separated/**/_uvr_tmp/
+separated/**/_demucs_tmp/
+
+# Generated datasets & review clips
+dataset/**/*.wav
+dataset/**/metadata.csv
+dataset_review/**/*.wav
+dataset_review/**/review_metadata.csv
+
+# Trained / imported RVC models & status checklists
+models/**/*.pth
+models/**/*.index
+models/**/TRAINING_STATUS.txt
+
+# Local recorded VO files
+scenes_vo/*.wav
+
+# Rendered outputs & overlap reports
+outputs/lines/*.wav
+outputs/mix/*.wav
+outputs/mix/overlap_report.json

@@ -1,0 +1,9 @@
+shot_id,character,vo_file,start_sec,pitch,index_rate,rms_mix_rate,protect,gain_db
+s01_d01_domixi,domixi,s01_d01_domixi.wav,0.0,0,0.75,0.25,0.33,0.0
+s01_d02_nhism,nhism,s01_d02_nhism.wav,3.8,0,0.75,0.25,0.33,0.0
+s01_d03_rambo,rambo,s01_d03_rambo.wav,7.4,0,0.75,0.25,0.33,0.0
+s01_d04_qnt,qnt,s01_d04_qnt.wav,11.2,0,0.75,0.25,0.33,0.0
+s01_d05_thayonip,thayonip,s01_d05_thayonip.wav,14.8,0,0.75,0.25,0.33,0.0
+s01_d06_snake,snake,s01_d06_snake.wav,18.5,0,0.75,0.25,0.33,0.0
+s01_d07_domixi,domixi,s01_d07_domixi.wav,22.2,0,0.80,0.20,0.33,0.5
+s01_d08_rambo,rambo,s01_d08_rambo.wav,24.7,0,0.75,0.25,0.33,0.0
