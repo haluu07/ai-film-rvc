@@ -150,7 +150,9 @@ characters:
     model_dir: models/domixi
     model_pth: models/domixi/domixi.pth
     model_index: models/domixi/domixi.index
-    urls: []
+    urls:
+    - https://www.youtube.com/watch?v=p5pxFbaMxSY
+    - https://www.youtube.com/watch?v=ngmDWcSAL1s
     queries:
     - Độ Mixi tâm sự đêm khuya
     - Độ Mixi talkshow phỏng vấn
@@ -167,7 +169,10 @@ characters:
     model_dir: models/nhism
     model_pth: models/nhism/nhism.pth
     model_index: models/nhism/nhism.index
-    urls: []
+    urls:
+    - https://www.youtube.com/watch?v=ojfzLah0zfI
+    - https://www.youtube.com/watch?v=VjTib-j3PmA
+    - https://www.youtube.com/watch?v=CkqxwIvueoE
     queries:
     - Nhism stream solo nói chuyện
     - Nhism tâm sự một mình
@@ -184,7 +189,9 @@ characters:
     model_dir: models/rambo
     model_pth: models/rambo/rambo.pth
     model_index: models/rambo/rambo.index
-    urls: []
+    urls:
+    - https://www.youtube.com/watch?v=AOlWcShBLhA
+    - https://www.youtube.com/watch?v=SehOuvXKu_s
     queries:
     - Rambo stream solo tâm sự
     - Rambo nói chuyện một mình
@@ -201,7 +208,9 @@ characters:
     model_dir: models/qnt
     model_pth: models/qnt/qnt.pth
     model_index: models/qnt/qnt.index
-    urls: []
+    urls:
+    - https://www.youtube.com/watch?v=SJ93IvO4jo0
+    - https://www.youtube.com/watch?v=eS5xlQYT63c
     queries:
     - QNT stream solo nói chuyện
     - QNT tâm sự một mình
@@ -218,7 +227,9 @@ characters:
     model_dir: models/thayonip
     model_pth: models/thayonip/thayonip.pth
     model_index: models/thayonip/thayonip.index
-    urls: []
+    urls:
+    - https://www.youtube.com/watch?v=qxM8fZAG2LY
+    - https://www.youtube.com/watch?v=bnajNgIhZVI
     queries:
     - Thầy Onip stream solo nói chuyện
     - Pino N.T.K tâm sự nói chuyện
@@ -235,7 +246,9 @@ characters:
     model_dir: models/snake
     model_pth: models/snake/snake.pth
     model_index: models/snake/snake.index
-    urls: []
+    urls:
+    - https://www.youtube.com/watch?v=SMmrhWXY0TQ
+    - https://www.youtube.com/watch?v=vbXx076v1pc
     queries:
     - Snake Refund stream solo nói chuyện
     - Snake tâm sự một mình
