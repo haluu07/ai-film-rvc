@@ -96,24 +96,21 @@ def _build_training_command(
             sys.executable,
             str(core_py),
             "train",
-            "--model_name",
+            "--model-name",
             char_id,
-            "--sample_rate",
+            "--sample-rate",
             str(sr),
-            "--total_epoch",
+            "--total-epoch",
             str(epochs),
-            "--batch_size",
+            "--batch-size",
             str(batch_size),
-            "--save_every_epoch",
+            "--save-every-epoch",
             str(save_every),
-            "--save_only_latest",
-            "True",
-            "--save_every_weights",
-            "True",
+            "--save-only-latest",
+            "--save-every-weights",
+            "--checkpointing",
             "--gpu",
-            "0" if device_info["cuda_available"] else "-1",
-            "--index_algorithm",
-            "Auto",
+            "0" if device_info["cuda_available"] else "-",
         ]
 
     if backend == "rvc_webui":
@@ -160,16 +157,43 @@ def _collect_trained_artifacts(repo_dir: Path | None, char_id: str, model_dir: P
     if repo_dir is None or not repo_dir.exists():
         return None, None
 
-    pth_candidates = sorted(
-        (p for p in repo_dir.rglob(f"*{char_id}*.pth") if "pretrained" not in str(p).lower()),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
-    idx_candidates = sorted(
-        repo_dir.rglob(f"*{char_id}*.index"),
-        key=lambda p: p.stat().st_mtime,
-        reverse=True,
-    )
+    char_logs_dir = repo_dir / "logs" / char_id
+
+    def _is_inference_weight(path: Path) -> bool:
+        name = path.name
+        if "pretrained" in str(path).lower():
+            return False
+        if name.startswith(("G_", "D_")):
+            return False
+        return path.is_file() and path.stat().st_size > 0
+
+    pth_candidates: list[Path] = []
+    if char_logs_dir.exists():
+        pth_candidates = sorted(
+            (p for p in char_logs_dir.rglob("*.pth") if _is_inference_weight(p)),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    if not pth_candidates:
+        pth_candidates = sorted(
+            (p for p in repo_dir.rglob(f"*{char_id}*.pth") if _is_inference_weight(p)),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+
+    idx_candidates: list[Path] = []
+    if char_logs_dir.exists():
+        idx_candidates = sorted(
+            (p for p in char_logs_dir.rglob("*.index") if p.is_file() and p.stat().st_size > 0),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
+    if not idx_candidates:
+        idx_candidates = sorted(
+            (p for p in repo_dir.rglob(f"*{char_id}*.index") if p.is_file() and p.stat().st_size > 0),
+            key=lambda p: p.stat().st_mtime,
+            reverse=True,
+        )
 
     dst_pth: Path | None = None
     dst_idx: Path | None = None
@@ -321,20 +345,59 @@ def run_ensure_model(
 
             log.info("[%s] Launching RVC training: %s", char_id, " ".join(cmd))
             if backend == "applio" and repo_dir is not None:
-                # Applio preprocess + extract before train.
+                # Applio Click CLI sequence: preprocess -> extract -> train -> index.
                 core_py = str(repo_dir / "core.py")
                 sr = str(int(rvc_cfg.get("sample_rate", 40000)))
                 f0 = str(rvc_cfg.get("f0_method", "rmvpe"))
-                run_subprocess(
-                    [sys.executable, core_py, "preprocess", "--model_name", char_id, "--dataset_path", str(ds_dir), "--sample_rate", sr],
-                    cwd=cwd,
-                )
-                run_subprocess(
-                    [sys.executable, core_py, "extract", "--model_name", char_id, "--f0_method", f0, "--sample_rate", sr],
-                    cwd=cwd,
-                )
+                gpu_arg = "0" if dev_info["cuda_available"] else "-"
 
-            run_subprocess(cmd, cwd=cwd)
+                preprocess_cmd = [
+                    sys.executable,
+                    core_py,
+                    "preprocess",
+                    "--model-name",
+                    char_id,
+                    "--dataset-path",
+                    str(ds_dir),
+                    "--sample-rate",
+                    sr,
+                    "--cut-preprocess",
+                    "Simple",
+                ]
+                log.info("[%s] Applio preprocess: %s", char_id, " ".join(preprocess_cmd))
+                run_subprocess(preprocess_cmd, cwd=cwd)
+
+                extract_cmd = [
+                    sys.executable,
+                    core_py,
+                    "extract",
+                    "--model-name",
+                    char_id,
+                    "--f0-method",
+                    f0,
+                    "--sample-rate",
+                    sr,
+                    "--gpu",
+                    gpu_arg,
+                ]
+                log.info("[%s] Applio extract: %s", char_id, " ".join(extract_cmd))
+                run_subprocess(extract_cmd, cwd=cwd)
+
+                run_subprocess(cmd, cwd=cwd)
+
+                index_cmd = [
+                    sys.executable,
+                    core_py,
+                    "index",
+                    "--model-name",
+                    char_id,
+                    "--index-algorithm",
+                    "Auto",
+                ]
+                log.info("[%s] Applio index: %s", char_id, " ".join(index_cmd))
+                run_subprocess(index_cmd, cwd=cwd)
+            else:
+                run_subprocess(cmd, cwd=cwd)
 
             # Check model_dir first (custom_cmd may output directly there), else copy from repo_dir.
             pth_after, idx_after, _ = resolve_character_model_files(cfg, project_root, char_id)

@@ -29,7 +29,11 @@ from pipeline.stages.clean_and_split import (  # noqa: E402
     split_and_filter_vocals,
 )
 from pipeline.stages.convert_lines import run_convert_lines  # noqa: E402
-from pipeline.stages.ensure_model import run_ensure_model  # noqa: E402
+from pipeline.stages.ensure_model import (  # noqa: E402
+    _build_training_command,
+    _collect_trained_artifacts,
+    run_ensure_model,
+)
 from pipeline.stages.export_final import run_export_final  # noqa: E402
 from pipeline.stages.search_and_fetch import (  # noqa: E402
     _extract_video_id_from_url,
@@ -399,6 +403,59 @@ class PipelineTests(unittest.TestCase):
                 self.assertEqual(mock_dl.call_count, 1)
                 self.assertEqual(mock_dl.call_args.kwargs["video_id"], "soloNhism01")
                 self.assertEqual(mock_search.call_count, 0)
+
+    def test_applio_cli_flags_and_artifact_collection(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo_dir = root / "Applio"
+            repo_dir.mkdir(parents=True)
+            (repo_dir / "core.py").write_text("# dummy", encoding="utf-8")
+
+            cmd = _build_training_command(
+                backend="applio",
+                char_id="domixi",
+                dataset_dir=root / "dataset" / "domixi",
+                model_dir=root / "models" / "domixi",
+                rvc_cfg={
+                    "repo_dir": str(repo_dir),
+                    "epochs": 150,
+                    "batch_size": 4,
+                    "save_every_epoch": 25,
+                    "sample_rate": 40000,
+                    "f0_method": "rmvpe",
+                },
+                device_info={"cuda_available": True, "device": "cuda"},
+            )
+            for flag in (
+                "--model-name",
+                "--sample-rate",
+                "--total-epoch",
+                "--batch-size",
+                "--save-every-epoch",
+                "--save-only-latest",
+                "--save-every-weights",
+                "--checkpointing",
+            ):
+                self.assertIn(flag, cmd)
+            for bad in ("--model_name", "--sample_rate", "--total_epoch", "--batch_size", "True"):
+                self.assertNotIn(bad, cmd)
+
+            # Verify G_/D_ checkpoints are ignored in favor of inference weight + index.
+            logs_dir = repo_dir / "logs" / "domixi"
+            logs_dir.mkdir(parents=True)
+            (logs_dir / "G_2333333.pth").write_bytes(b"GEN_CKPT")
+            (logs_dir / "D_2333333.pth").write_bytes(b"DISC_CKPT")
+            real_pth = logs_dir / "domixi_150e_3000s.pth"
+            real_idx = logs_dir / "added_IVF256_Flat.index"
+            real_pth.write_bytes(b"WEIGHTS")
+            real_idx.write_bytes(b"INDEX")
+
+            model_dir = root / "models" / "domixi"
+            dst_pth, dst_idx = _collect_trained_artifacts(repo_dir, "domixi", model_dir)
+            self.assertEqual(dst_pth, model_dir / "domixi.pth")
+            self.assertEqual(dst_idx, model_dir / "domixi.index")
+            self.assertEqual(dst_pth.read_bytes(), b"WEIGHTS")
+            self.assertEqual(dst_idx.read_bytes(), b"INDEX")
 
 
 if __name__ == "__main__":
