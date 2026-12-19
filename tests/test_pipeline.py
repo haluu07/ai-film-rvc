@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 import numpy as np
@@ -18,14 +19,19 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from pipeline.config import (  # noqa: E402
+    DEFAULT_CONFIG,
     ensure_project_directories,
     load_config,
     write_sample_shots_csv,
 )
-from pipeline.stages.clean_and_split import split_and_filter_vocals  # noqa: E402
+from pipeline.stages.clean_and_split import (  # noqa: E402
+    separate_vocal_file,
+    split_and_filter_vocals,
+)
 from pipeline.stages.convert_lines import run_convert_lines  # noqa: E402
 from pipeline.stages.ensure_model import run_ensure_model  # noqa: E402
 from pipeline.stages.export_final import run_export_final  # noqa: E402
+from pipeline.stages.search_and_fetch import _is_valid_candidate  # noqa: E402
 from pipeline.state import PipelineState  # noqa: E402
 from pipeline.utils import get_logger, measure_lufs_bs1770, save_wav  # noqa: E402
 
@@ -286,6 +292,42 @@ class PipelineTests(unittest.TestCase):
             self.assertTrue(out_path.is_file())
             state_data = json.loads((root / "state.json").read_text(encoding="utf-8"))
             self.assertEqual(state_data["stages"]["export_final"]["status"], "completed")
+
+    def test_music_filter_and_sticky_uvr5_fallback(self) -> None:
+        exclude = DEFAULT_CONFIG["fetch"]["exclude_keywords"]
+        ok, reason = _is_valid_candidate(
+            {"id": "b2IEBrb3xs4", "title": "Nhạc Nền LiveStream Độ Mixi [1 Hours ]", "duration": 3600},
+            min_dur=90,
+            max_dur=7200,
+            exclude_keywords=exclude,
+            seen_ids=set(),
+        )
+        self.assertFalse(ok)
+        self.assertTrue(reason.startswith("excluded_keyword:"))
+
+        for cid, char_cfg in DEFAULT_CONFIG["characters"].items():
+            for q in char_cfg["queries"]:
+                self.assertNotIn("nhạc", q.lower(), f"Query for {cid} contains 'nhạc': {q}")
+
+        self.assertEqual(DEFAULT_CONFIG["separation"]["demucs"].get("segment"), 7)
+
+        uvr5_state: dict = {"disabled": False, "reason": None}
+        sep_cfg = {"engine": "auto", "uvr5": {}, "demucs": {"model": "htdemucs", "segment": 7}}
+        log = get_logger("test_sticky")
+        with (
+            patch(
+                "pipeline.stages.clean_and_split._separate_with_uvr5",
+                side_effect=RuntimeError("operator torchvision::nms does not exist"),
+            ) as mock_uvr5,
+            patch("pipeline.stages.clean_and_split._separate_with_demucs") as mock_demucs,
+        ):
+            eng1 = separate_vocal_file(Path("a.wav"), Path("a_v.wav"), sep_cfg, "cuda:0", log, uvr5_state)
+            eng2 = separate_vocal_file(Path("b.wav"), Path("b_v.wav"), sep_cfg, "cuda:0", log, uvr5_state)
+            self.assertEqual(eng1, "demucs")
+            self.assertEqual(eng2, "demucs")
+            self.assertEqual(mock_uvr5.call_count, 1)
+            self.assertEqual(mock_demucs.call_count, 2)
+            self.assertTrue(uvr5_state["disabled"])
 
 
 if __name__ == "__main__":

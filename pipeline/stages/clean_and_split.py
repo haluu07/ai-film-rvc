@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import gc
 import shutil
 import sys
 from pathlib import Path
@@ -139,6 +140,18 @@ def _has_demucs() -> bool:
         return bool(check_binary("demucs"))
 
 
+def _release_cuda_cache() -> None:
+    """Release Python garbage and PyTorch cached CUDA blocks after separation/fallback."""
+    gc.collect()
+    try:
+        import torch  # type: ignore[import-not-found]
+
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    except Exception:
+        pass
+
+
 def _separate_with_demucs(
     input_wav: Path,
     out_wav: Path,
@@ -150,6 +163,7 @@ def _separate_with_demucs(
     model_name = str(demucs_cfg.get("model") or "htdemucs")
     shifts = int(demucs_cfg.get("shifts", 1))
     overlap = float(demucs_cfg.get("overlap", 0.25))
+    segment = demucs_cfg.get("segment")
     tmp_dir = out_wav.parent / "_demucs_tmp"
     tmp_dir.mkdir(parents=True, exist_ok=True)
     demucs_device = "cuda" if device.startswith("cuda") else "cpu"
@@ -178,10 +192,10 @@ def _separate_with_demucs(
             str(shifts),
             "--overlap",
             str(overlap),
-            "-o",
-            str(tmp_dir),
-            str(input_wav),
         ]
+        if segment is not None:
+            cmd.extend(["--segment", str(int(segment))])
+        cmd.extend(["-o", str(tmp_dir), str(input_wav)])
         log.info("Demucs (%s on %s) separating: %s", model_name, demucs_device, input_wav.name)
         run_subprocess(cmd)
 
@@ -196,6 +210,7 @@ def _separate_with_demucs(
     finally:
         if tmp_dir.exists():
             shutil.rmtree(tmp_dir, ignore_errors=True)
+        _release_cuda_cache()
 
 
 def separate_vocal_file(
@@ -204,13 +219,17 @@ def separate_vocal_file(
     sep_cfg: dict[str, Any],
     device: str,
     log: Any,
+    uvr5_state: dict[str, Any] | None = None,
 ) -> str:
     """Separate a raw audio file into a vocals WAV. Returns engine name used."""
     engine_pref = str(sep_cfg.get("engine") or "auto").lower()
     uvr_cfg = sep_cfg.get("uvr5") or {}
     demucs_cfg = sep_cfg.get("demucs") or {}
 
-    if engine_pref in ("auto", "uvr5"):
+    if uvr5_state is None:
+        uvr5_state = {"disabled": False, "reason": None}
+
+    if engine_pref in ("auto", "uvr5") and not (engine_pref == "auto" and uvr5_state.get("disabled")):
         try:
             ok = _separate_with_uvr5(input_wav, out_wav, uvr_cfg, log)
             if ok:
@@ -219,11 +238,22 @@ def separate_vocal_file(
                 raise RuntimeError(
                     "UVR5 separation requested but audio-separator / custom_cmd unavailable or failed."
                 )
-            log.info("UVR5 unavailable; falling back to Demucs (%s).", demucs_cfg.get("model", "htdemucs"))
+            uvr5_state["disabled"] = True
+            uvr5_state["reason"] = "unavailable"
+            _release_cuda_cache()
+            log.warning(
+                "UVR5 unavailable/failed (unavailable); switching to Demucs for remaining files."
+            )
         except Exception as exc:
             if engine_pref == "uvr5":
                 raise
-            log.warning("UVR5 failed (%s); falling back to Demucs.", exc)
+            uvr5_state["disabled"] = True
+            uvr5_state["reason"] = str(exc)
+            _release_cuda_cache()
+            log.warning(
+                "UVR5 unavailable/failed (%s); switching to Demucs for remaining files.",
+                exc,
+            )
 
     _separate_with_demucs(input_wav, out_wav, demucs_cfg, device, log)
     return "demucs"
@@ -583,6 +613,7 @@ def run_clean_and_split(
         if cached_silero is not None:
             log.info("Loaded Silero VAD backend: %s", cached_silero[2])
 
+    uvr5_state: dict[str, Any] = {"disabled": False, "reason": None}
     results: dict[str, Any] = {}
     for char_id in characters:
         raw_dir = dirs["raw_downloads"] / char_id
@@ -635,7 +666,9 @@ def run_clean_and_split(
                 if resume and out_vocal.is_file() and out_vocal.stat().st_size > 0:
                     log.debug("[%s] Skipping already separated: %s", char_id, rfile.name)
                     continue
-                eng = separate_vocal_file(rfile, out_vocal, sep_cfg, device, log)
+                eng = separate_vocal_file(
+                    rfile, out_vocal, sep_cfg, device, log, uvr5_state=uvr5_state
+                )
                 engines_used.add(eng)
 
             vocal_files = sorted(p for p in sep_dir.glob("*.wav") if p.is_file())

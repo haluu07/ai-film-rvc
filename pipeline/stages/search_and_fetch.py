@@ -139,6 +139,7 @@ def _slice_with_ffmpeg(
     video_id: str,
     segment_sec: int,
     sample_rate: int = 48000,
+    max_total_sec: float | None = None,
 ) -> list[Path]:
     """Convert downloaded audio to 48kHz stereo PCM WAV and split into fixed segments."""
     ffmpeg = check_binary("ffmpeg")
@@ -156,20 +157,26 @@ def _slice_with_ffmpeg(
         "-i",
         str(src_audio),
         "-vn",
-        "-ac",
-        "2",
-        "-ar",
-        str(sample_rate),
-        "-c:a",
-        "pcm_s16le",
-        "-f",
-        "segment",
-        "-segment_time",
-        str(max(30, int(segment_sec))),
-        "-reset_timestamps",
-        "1",
-        str(pattern),
     ]
+    if max_total_sec is not None and max_total_sec > 0:
+        cmd.extend(["-t", str(int(max_total_sec))])
+    cmd.extend(
+        [
+            "-ac",
+            "2",
+            "-ar",
+            str(sample_rate),
+            "-c:a",
+            "pcm_s16le",
+            "-f",
+            "segment",
+            "-segment_time",
+            str(max(30, int(segment_sec))),
+            "-reset_timestamps",
+            "1",
+            str(pattern),
+        ]
+    )
     run_subprocess(cmd)
     return sorted(p for p in out_dir.glob(f"{video_id}_seg*.wav") if p.is_file() and p.stat().st_size > 0)
 
@@ -342,7 +349,14 @@ def run_search_and_fetch(
                             cookies_from_browser=cookies_browser,
                             extra_args=extra_args,
                         )
-                        segs = _slice_with_ffmpeg(dl_path, char_raw_dir, vid, segment_sec=segment_sec)
+                        remaining_sec = max(float(segment_sec), max_raw_min * 60.0 - total_sec)
+                        segs = _slice_with_ffmpeg(
+                            dl_path,
+                            char_raw_dir,
+                            vid,
+                            segment_sec=segment_sec,
+                            max_total_sec=remaining_sec,
+                        )
                         dl_path.unlink(missing_ok=True)
                         new_segments += len(segs)
                         downloaded_ids.add(vid)
