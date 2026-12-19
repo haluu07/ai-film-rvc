@@ -365,7 +365,7 @@ def run_ensure_model(
                     "Simple",
                 ]
                 log.info("[%s] Applio preprocess: %s", char_id, " ".join(preprocess_cmd))
-                run_subprocess(preprocess_cmd, cwd=cwd)
+                run_subprocess(preprocess_cmd, cwd=cwd, stream_output=True)
 
                 extract_cmd = [
                     sys.executable,
@@ -381,9 +381,9 @@ def run_ensure_model(
                     gpu_arg,
                 ]
                 log.info("[%s] Applio extract: %s", char_id, " ".join(extract_cmd))
-                run_subprocess(extract_cmd, cwd=cwd)
+                run_subprocess(extract_cmd, cwd=cwd, stream_output=True)
 
-                run_subprocess(cmd, cwd=cwd)
+                train_res = run_subprocess(cmd, cwd=cwd, stream_output=True)
 
                 index_cmd = [
                     sys.executable,
@@ -395,9 +395,9 @@ def run_ensure_model(
                     "Auto",
                 ]
                 log.info("[%s] Applio index: %s", char_id, " ".join(index_cmd))
-                run_subprocess(index_cmd, cwd=cwd)
+                run_subprocess(index_cmd, cwd=cwd, stream_output=True)
             else:
-                run_subprocess(cmd, cwd=cwd)
+                train_res = run_subprocess(cmd, cwd=cwd, stream_output=True)
 
             # Check model_dir first (custom_cmd may output directly there), else copy from repo_dir.
             pth_after, idx_after, _ = resolve_character_model_files(cfg, project_root, char_id)
@@ -405,8 +405,10 @@ def run_ensure_model(
                 pth_after, idx_after = _collect_trained_artifacts(repo_dir, char_id, model_dir)
 
             if pth_after is None or not pth_after.is_file():
+                diag_tail = (train_res.stdout or "")[-1000:].strip()
+                extra = f"\nLast training output:\n{diag_tail}" if diag_tail else ""
                 raise RuntimeError(
-                    f"Training command finished for '{char_id}', but no .pth model was found in {model_dir}."
+                    f"Training command finished for '{char_id}', but no .pth model was found in {model_dir}.{extra}"
                 )
 
             state.mark_character(

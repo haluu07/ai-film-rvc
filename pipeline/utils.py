@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import sys
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -101,6 +102,7 @@ def run_subprocess(
     env: dict[str, str] | None = None,
     timeout: int | None = None,
     check: bool = True,
+    stream_output: bool = False,
 ) -> subprocess.CompletedProcess[str]:
     """Run a subprocess with UTF-8 decoding safe for Vietnamese filenames/titles."""
     merged_env = os.environ.copy()
@@ -109,9 +111,45 @@ def run_subprocess(
     if env:
         merged_env.update(env)
 
+    str_cmd = [str(part) for part in cmd]
+    cwd_str = str(cwd) if cwd is not None else None
+
+    if stream_output:
+        tail_lines: deque[str] = deque(maxlen=200)
+        proc = subprocess.Popen(
+            str_cmd,
+            cwd=cwd_str,
+            env=merged_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+        )
+        assert proc.stdout is not None
+        try:
+            for line in proc.stdout:
+                tail_lines.append(line)
+                sys.stdout.write(line)
+                sys.stdout.flush()
+            rc = proc.wait(timeout=timeout)
+        except Exception:
+            proc.kill()
+            proc.wait()
+            raise
+        stdout_tail = "".join(tail_lines)
+        result = subprocess.CompletedProcess(str_cmd, rc, stdout=stdout_tail, stderr="")
+        if check and rc != 0:
+            raise RuntimeError(
+                f"Command failed (exit {rc}): {' '.join(str_cmd)}\n"
+                f"OUTPUT: {stdout_tail[-1500:]}"
+            )
+        return result
+
     result = subprocess.run(
-        [str(part) for part in cmd],
-        cwd=str(cwd) if cwd is not None else None,
+        str_cmd,
+        cwd=cwd_str,
         env=merged_env,
         capture_output=True,
         text=True,
@@ -124,7 +162,7 @@ def run_subprocess(
         stderr_tail = (result.stderr or "")[-1500:]
         stdout_tail = (result.stdout or "")[-800:]
         raise RuntimeError(
-            f"Command failed (exit {result.returncode}): {' '.join(map(str, cmd))}\n"
+            f"Command failed (exit {result.returncode}): {' '.join(str_cmd)}\n"
             f"STDERR: {stderr_tail}\nSTDOUT: {stdout_tail}"
         )
     return result
