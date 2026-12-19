@@ -73,6 +73,7 @@ separation:
     shifts: 1
     overlap: 0.25
     segment: 7
+    cpu_fallback_on_oom: true
 dataset_filter:
   vad_engine: silero
   allow_energy_vad_fallback: false

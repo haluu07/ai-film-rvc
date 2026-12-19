@@ -266,7 +266,7 @@ def run_search_and_fetch(
                 results[char_id] = {"status": "skipped_resume", "raw_minutes": round(existing_min, 2)}
                 continue
 
-            if existing_min >= max_raw_min:
+            if existing_sec >= (max_raw_min * 60.0 - 1.0):
                 log.info(
                     "[%s] Already has %.2f min >= target %.2f min in %s; marking completed.",
                     char_id,
@@ -317,7 +317,7 @@ def run_search_and_fetch(
             new_segments = 0
 
             for query in queries:
-                if total_sec / 60.0 >= max_raw_min:
+                if total_sec >= (max_raw_min * 60.0 - 1.0):
                     break
                 log.info("[%s] Searching YouTube: %r", char_id, query)
                 entries = _search_candidates(
@@ -327,7 +327,7 @@ def run_search_and_fetch(
                     extra_args=extra_args,
                 )
                 for entry in entries:
-                    if total_sec / 60.0 >= max_raw_min:
+                    if total_sec >= (max_raw_min * 60.0 - 1.0):
                         break
                     ok, reason = _is_valid_candidate(entry, min_dur, max_dur, exclude_keywords, seen_ids)
                     vid = str(entry.get("id") or "").strip()

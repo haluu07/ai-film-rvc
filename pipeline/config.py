@@ -93,6 +93,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "shifts": 1,
             "overlap": 0.25,
             "segment": 7,
+            "cpu_fallback_on_oom": True,
         },
     },
     "dataset_filter": {

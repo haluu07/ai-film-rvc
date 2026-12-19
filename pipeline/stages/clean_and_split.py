@@ -75,7 +75,32 @@ def _separate_with_uvr5(
                 return True
             return False
 
-        # Try audio-separator Python API first.
+        # Prefer audio-separator CLI subprocess so a failed UVR5/ONNX/torchvision attempt
+        # leaves zero VRAM pinned in the parent Python process.
+        cli = check_binary("audio-separator")
+        if cli:
+            run_subprocess(
+                [
+                    cli,
+                    str(input_wav),
+                    "--model_filename",
+                    model_filename,
+                    "--output_dir",
+                    str(tmp_dir),
+                    "--output_format",
+                    "WAV",
+                ]
+            )
+            found = sorted(
+                p for p in tmp_dir.glob("*.wav") if "vocal" in p.name.lower() and p.is_file()
+            )
+            if found:
+                shutil.move(str(found[0]), str(out_wav))
+                log.info("UVR5 (audio-separator CLI) separated: %s", input_wav.name)
+                return True
+            return False
+
+        # Fallback: audio-separator Python API when CLI executable is not on PATH.
         try:
             from audio_separator.separator import Separator  # type: ignore[import-not-found]
 
@@ -102,29 +127,6 @@ def _separate_with_uvr5(
             return False
         except ImportError:
             pass
-
-        # Try audio-separator CLI fallback.
-        cli = check_binary("audio-separator")
-        if cli:
-            run_subprocess(
-                [
-                    cli,
-                    str(input_wav),
-                    "--model_filename",
-                    model_filename,
-                    "--output_dir",
-                    str(tmp_dir),
-                    "--output_format",
-                    "WAV",
-                ]
-            )
-            found = sorted(
-                p for p in tmp_dir.glob("*.wav") if "vocal" in p.name.lower() and p.is_file()
-            )
-            if found:
-                shutil.move(str(found[0]), str(out_wav))
-                log.info("UVR5 (audio-separator CLI) separated: %s", input_wav.name)
-                return True
         return False
     finally:
         if tmp_dir.exists():
@@ -181,23 +183,40 @@ def _separate_with_demucs(
         except Exception:
             cmd_base = [cli] if cli else cmd_base
 
-        cmd = [
-            *cmd_base,
-            "--two-stems=vocals",
-            "-n",
-            model_name,
-            "-d",
-            demucs_device,
-            "--shifts",
-            str(shifts),
-            "--overlap",
-            str(overlap),
-        ]
-        if segment is not None:
-            cmd.extend(["--segment", str(int(segment))])
-        cmd.extend(["-o", str(tmp_dir), str(input_wav)])
+        def _build_demucs_cmd(target_dev: str) -> list[str]:
+            c = [
+                *cmd_base,
+                "--two-stems=vocals",
+                "-n",
+                model_name,
+                "-d",
+                target_dev,
+                "--shifts",
+                str(shifts),
+                "--overlap",
+                str(overlap),
+            ]
+            if segment is not None:
+                c.extend(["--segment", str(int(segment))])
+            c.extend(["-o", str(tmp_dir), str(input_wav)])
+            return c
+
         log.info("Demucs (%s on %s) separating: %s", model_name, demucs_device, input_wav.name)
-        run_subprocess(cmd)
+        cpu_fallback_on_oom = bool(demucs_cfg.get("cpu_fallback_on_oom", True))
+        try:
+            run_subprocess(_build_demucs_cmd(demucs_device))
+        except RuntimeError as exc:
+            err_l = str(exc).lower()
+            is_oom = "out of memory" in err_l or "cudaerrormemoryallocation" in err_l
+            if demucs_device == "cuda" and cpu_fallback_on_oom and is_oom:
+                log.warning(
+                    "Demucs hit CUDA OOM on %s (check nvidia-smi for other GPU processes); retrying on CPU...",
+                    input_wav.name,
+                )
+                _release_cuda_cache()
+                run_subprocess(_build_demucs_cmd("cpu"))
+            else:
+                raise
 
         vocal_candidate = tmp_dir / model_name / input_wav.stem / "vocals.wav"
         if not vocal_candidate.is_file():
