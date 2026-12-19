@@ -31,7 +31,11 @@ from pipeline.stages.clean_and_split import (  # noqa: E402
 from pipeline.stages.convert_lines import run_convert_lines  # noqa: E402
 from pipeline.stages.ensure_model import run_ensure_model  # noqa: E402
 from pipeline.stages.export_final import run_export_final  # noqa: E402
-from pipeline.stages.search_and_fetch import _is_valid_candidate  # noqa: E402
+from pipeline.stages.search_and_fetch import (  # noqa: E402
+    _extract_video_id_from_url,
+    _is_valid_candidate,
+    run_search_and_fetch,
+)
 from pipeline.state import PipelineState  # noqa: E402
 from pipeline.utils import get_logger, measure_lufs_bs1770, save_wav  # noqa: E402
 
@@ -328,6 +332,73 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(mock_uvr5.call_count, 1)
             self.assertEqual(mock_demucs.call_count, 2)
             self.assertTrue(uvr5_state["disabled"])
+
+    def test_direct_urls_and_group_video_filter(self) -> None:
+        exclude = DEFAULT_CONFIG["fetch"]["exclude_keywords"]
+        for cid, char_cfg in DEFAULT_CONFIG["characters"].items():
+            self.assertIn("urls", char_cfg, f"{cid} missing urls key")
+            self.assertIsInstance(char_cfg["urls"], list)
+
+        self.assertEqual(
+            _extract_video_id_from_url("https://www.youtube.com/watch?v=abc123XYZ_-&t=12s"),
+            "abc123XYZ_-",
+        )
+        self.assertEqual(_extract_video_id_from_url("https://youtu.be/xyz98765432"), "xyz98765432")
+        self.assertEqual(
+            _extract_video_id_from_url("https://www.youtube.com/live/liveID12345?feature=share"),
+            "liveID12345",
+        )
+
+        group_titles = [
+            "[IRL #13] MUKBANG NỒI LẨU ẾCH GIỮA MÙA ĐÔNG LẠNH CÙNG AE REFUND VÀ TÂM SỰ",
+            "A JOURNEY WITH DO MIXI AND REUNITING WITH FAMILIAR NAMES",
+            "(Talkshow) Check var story of Refund brothers fighting over a hot pot.",
+            "ANH EM REFUND SUY CÙNG BẠN NHISM NHƯNG ÔNG THẦY ONIP LẠI VAR KHOA",
+            "( MINI TALKSHOW ) BUỔI Y.E.P CUỐI NĂM CÙNG TEAM REFUND VÀ CÔNG TY MIXICORP",
+        ]
+        for idx, title in enumerate(group_titles):
+            ok, reason = _is_valid_candidate(
+                {"id": f"grp{idx}", "title": title, "duration": 1800},
+                min_dur=90,
+                max_dur=7200,
+                exclude_keywords=exclude,
+                seen_ids=set(),
+            )
+            self.assertFalse(ok, f"Should have rejected group title: {title}")
+            self.assertTrue(reason.startswith("excluded_keyword:"), f"Unexpected reason: {reason}")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cfg, _, _ = load_config(root / "config.yaml")
+            ensure_project_directories(cfg, root)
+            cfg["fetch"]["sleep_interval_sec"] = 0
+            cfg["fetch"]["prefer_urls_only"] = True
+            cfg["characters"]["nhism"]["urls"] = ["https://www.youtube.com/watch?v=soloNhism01"]
+            state = PipelineState(root / "state.json", mode="strict-auto")
+
+            def fake_download(video_url: str, video_id: str, tmp_dir: Path, **kwargs: object) -> Path:
+                tmp_dir.mkdir(parents=True, exist_ok=True)
+                p = tmp_dir / f"{video_id}.webm"
+                p.write_bytes(b"FAKE")
+                return p
+
+            def fake_slice(src_audio: Path, out_dir: Path, video_id: str, **kwargs: object) -> list[Path]:
+                seg = out_dir / f"{video_id}_seg000.wav"
+                save_wav(seg, np.zeros(48000 * 3, dtype=np.float32), 48000)
+                return [seg]
+
+            with (
+                patch("pipeline.stages.search_and_fetch._has_yt_dlp_python", return_value=True),
+                patch("pipeline.stages.search_and_fetch.check_binary", return_value="/usr/bin/ffmpeg"),
+                patch("pipeline.stages.search_and_fetch._search_candidates") as mock_search,
+                patch("pipeline.stages.search_and_fetch._download_audio_file", side_effect=fake_download) as mock_dl,
+                patch("pipeline.stages.search_and_fetch._slice_with_ffmpeg", side_effect=fake_slice),
+            ):
+                res = run_search_and_fetch(cfg, root, state, ["nhism"], resume=False, dry_run=False)
+                self.assertEqual(res["nhism"]["status"], "completed")
+                self.assertEqual(mock_dl.call_count, 1)
+                self.assertEqual(mock_dl.call_args.kwargs["video_id"], "soloNhism01")
+                self.assertEqual(mock_search.call_count, 0)
 
 
 if __name__ == "__main__":

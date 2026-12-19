@@ -48,6 +48,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "segment_sec": 180,
         "audio_format": "wav",
         "sleep_interval_sec": 2,
+        "prefer_urls_only": True,
         "exclude_keywords": [
             "nhạc",
             "nhac",
@@ -77,6 +78,24 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "edm",
             "beats",
             "rap battle",
+            "cùng ae",
+            "cung ae",
+            "anh em refund",
+            "ae refund",
+            "team refund",
+            "mixicorp",
+            "mukbang",
+            "irl",
+            "y.e.p",
+            "yep",
+            "check var",
+            "reuniting",
+            "a journey with",
+            "cùng độ mixi",
+            "cung do mixi",
+            "collab",
+            "var khoa",
+            "refund brothers",
         ],
         "cookies_from_browser": None,
         "yt_dlp_extra_args": [],
@@ -157,6 +176,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model_dir": "models/domixi",
             "model_pth": "models/domixi/domixi.pth",
             "model_index": "models/domixi/domixi.index",
+            "urls": [],
             "queries": [
                 "Độ Mixi tâm sự đêm khuya",
                 "Độ Mixi talkshow phỏng vấn",
@@ -175,11 +195,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model_dir": "models/nhism",
             "model_pth": "models/nhism/nhism.pth",
             "model_index": "models/nhism/nhism.index",
+            "urls": [],
             "queries": [
-                "Nhism Refund Gaming tâm sự",
-                "Nhism nói chuyện stream talk",
-                "Nhism kể chuyện giao lưu",
-                "Nhism phỏng vấn talkshow",
+                "Nhism stream solo nói chuyện",
+                "Nhism tâm sự một mình",
+                "Nhism kể chuyện đời thường",
+                "Nhism phỏng vấn",
             ],
         },
         "rambo": {
@@ -193,11 +214,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model_dir": "models/rambo",
             "model_pth": "models/rambo/rambo.pth",
             "model_index": "models/rambo/rambo.index",
+            "urls": [],
             "queries": [
-                "Rambo Refund Gaming tâm sự",
-                "Rambo nói chuyện stream talk",
+                "Rambo stream solo tâm sự",
+                "Rambo nói chuyện một mình",
                 "Rambo kể chuyện đời thường",
-                "Rambo phỏng vấn talkshow",
+                "Rambo phỏng vấn",
             ],
         },
         "qnt": {
@@ -211,10 +233,11 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model_dir": "models/qnt",
             "model_pth": "models/qnt/qnt.pth",
             "model_index": "models/qnt/qnt.index",
+            "urls": [],
             "queries": [
-                "QNT Refund Gaming tâm sự",
-                "QNT nói chuyện stream solo",
-                "QNT kể chuyện giao lưu",
+                "QNT stream solo nói chuyện",
+                "QNT tâm sự một mình",
+                "QNT kể chuyện đời thường",
                 "QNT talkshow phỏng vấn",
             ],
         },
@@ -229,11 +252,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model_dir": "models/thayonip",
             "model_pth": "models/thayonip/thayonip.pth",
             "model_index": "models/thayonip/thayonip.index",
+            "urls": [],
             "queries": [
-                "Thầy Onip Refund Gaming tâm sự",
-                "Thầy Onip nói chuyện stream solo",
-                "Onip Refund Gaming kể chuyện",
-                "Thầy Onip giao lưu nói chuyện",
+                "Thầy Onip stream solo nói chuyện",
+                "Pino N.T.K tâm sự nói chuyện",
+                "Thầy Onip kể chuyện một mình",
+                "Onip nói chuyện giao lưu",
             ],
         },
         "snake": {
@@ -247,11 +271,12 @@ DEFAULT_CONFIG: dict[str, Any] = {
             "model_dir": "models/snake",
             "model_pth": "models/snake/snake.pth",
             "model_index": "models/snake/snake.index",
+            "urls": [],
             "queries": [
-                "Snake Refund Gaming tâm sự",
-                "Snake Refund Gaming nói chuyện stream solo",
-                "Snake Refund kể chuyện giao lưu",
-                "Snake Refund phỏng vấn talkshow",
+                "Snake Refund stream solo nói chuyện",
+                "Snake tâm sự một mình",
+                "Snake kể chuyện đời thường",
+                "Snake phỏng vấn",
             ],
         },
     },
@@ -263,6 +288,7 @@ CONFIG_HEADER = """# ===========================================================
 # - Tu dong sinh boi run_all.py neu chua ton tai.
 # - Khai bao san 6 nhan vat: domixi, nhism, rambo, qnt, thayonip, snake.
 # - Dataset audio: mono WAV 40000 Hz (co the doi sang 48000 neu model RVC 48k).
+# - Dan 1-2 link YouTube solo vao characters.<id>.urls de dam bao thuan 1 giong noi.
 # - Chi su dung tu lieu co quyen/duoc dong thuan hop phap (xem README.md).
 # ==============================================================================
 

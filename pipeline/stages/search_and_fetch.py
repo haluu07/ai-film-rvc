@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import shutil
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from pipeline.config import resolve_project_directories
 from pipeline.state import PipelineState
@@ -181,6 +184,28 @@ def _slice_with_ffmpeg(
     return sorted(p for p in out_dir.glob(f"{video_id}_seg*.wav") if p.is_file() and p.stat().st_size > 0)
 
 
+def _extract_video_id_from_url(url: str) -> str:
+    """Extract YouTube video ID from common URL forms, falling back to a short hash."""
+    parsed = urlparse(url.strip())
+    host = (parsed.netloc or "").lower()
+    if host.endswith("youtu.be"):
+        vid = parsed.path.strip("/").split("/")[0]
+        if vid:
+            return re.sub(r"[^A-Za-z0-9_-]", "", vid)
+    if "youtube.com" in host:
+        qs = parse_qs(parsed.query)
+        if qs.get("v"):
+            return re.sub(r"[^A-Za-z0-9_-]", "", qs["v"][0])
+        parts = [p for p in parsed.path.split("/") if p]
+        for marker in ("live", "shorts", "embed"):
+            if marker in parts:
+                idx = parts.index(marker)
+                if idx + 1 < len(parts):
+                    return re.sub(r"[^A-Za-z0-9_-]", "", parts[idx + 1])
+    digest = hashlib.sha256(url.strip().encode("utf-8")).hexdigest()[:8]
+    return f"url_{digest}"
+
+
 def _is_valid_candidate(
     entry: dict[str, Any],
     min_dur: float,
@@ -233,6 +258,7 @@ def run_search_and_fetch(
     max_dur = float(fetch_cfg.get("max_video_duration_sec", 7200))
     segment_sec = int(fetch_cfg.get("segment_sec", 180))
     sleep_sec = float(fetch_cfg.get("sleep_interval_sec", 2))
+    prefer_urls_only = bool(fetch_cfg.get("prefer_urls_only", True))
     exclude_keywords = list(fetch_cfg.get("exclude_keywords", []))
     cookies_browser = fetch_cfg.get("cookies_from_browser")
     extra_args = list(fetch_cfg.get("yt_dlp_extra_args") or [])
@@ -251,6 +277,8 @@ def run_search_and_fetch(
         char_raw_dir = dirs["raw_downloads"] / char_id
         char_raw_dir.mkdir(parents=True, exist_ok=True)
         queries = list(char_cfg.get("queries", []))
+        direct_urls = [str(u).strip() for u in (char_cfg.get("urls") or []) if str(u).strip()]
+        should_search = (not direct_urls) or (not prefer_urls_only)
 
         try:
             existing_count, existing_sec = sum_wav_durations(char_raw_dir, "*.wav")
@@ -286,19 +314,29 @@ def run_search_and_fetch(
 
             if dry_run:
                 log.info(
-                    "[%s] DRY-RUN: would search %d queries (max_results=%d, target=%.1f min, segment=%ds); "
+                    "[%s] DRY-RUN: direct_urls=%d, search_enabled=%s, queries=%d (max_results=%d, target=%.1f min, segment=%ds); "
                     "existing=%.2f min (%d files).",
                     char_id,
-                    len(queries),
+                    len(direct_urls),
+                    should_search,
+                    len(queries) if should_search else 0,
                     max_results,
                     max_raw_min,
                     segment_sec,
                     existing_min,
                     existing_count,
                 )
-                for q in queries:
-                    log.info("  [%s] query: %s", char_id, q)
-                results[char_id] = {"status": "dry_run", "queries": len(queries), "raw_minutes": round(existing_min, 2)}
+                for u in direct_urls:
+                    log.info("  [%s] direct url: %s", char_id, u)
+                if should_search:
+                    for q in queries:
+                        log.info("  [%s] query: %s", char_id, q)
+                results[char_id] = {
+                    "status": "dry_run",
+                    "direct_urls": len(direct_urls),
+                    "queries": len(queries) if should_search else 0,
+                    "raw_minutes": round(existing_min, 2),
+                }
                 continue
 
             if not _has_yt_dlp_python() and not check_binary("yt-dlp"):
@@ -316,64 +354,110 @@ def run_search_and_fetch(
             tmp_dir = char_raw_dir / "_tmp"
             new_segments = 0
 
-            for query in queries:
+            # 1) Direct per-character URLs take priority (guarantees pure single-speaker audio).
+            for url in direct_urls:
                 if total_sec >= (max_raw_min * 60.0 - 1.0):
                     break
-                log.info("[%s] Searching YouTube: %r", char_id, query)
-                entries = _search_candidates(
-                    query=query,
-                    max_results=max_results,
-                    cookies_from_browser=cookies_browser,
-                    extra_args=extra_args,
-                )
-                for entry in entries:
+                vid = _extract_video_id_from_url(url)
+                if vid in seen_ids:
+                    log.debug("[%s] Skipping already downloaded URL %s (%s)", char_id, vid, url)
+                    continue
+                seen_ids.add(vid)
+                log.info("[%s] Fetching direct URL: %s (id=%s)", char_id, url, vid)
+                try:
+                    dl_path = _download_audio_file(
+                        video_url=url,
+                        video_id=vid,
+                        tmp_dir=tmp_dir,
+                        cookies_from_browser=cookies_browser,
+                        extra_args=extra_args,
+                    )
+                    remaining_sec = max(float(segment_sec), max_raw_min * 60.0 - total_sec)
+                    segs = _slice_with_ffmpeg(
+                        dl_path,
+                        char_raw_dir,
+                        vid,
+                        segment_sec=segment_sec,
+                        max_total_sec=remaining_sec,
+                    )
+                    dl_path.unlink(missing_ok=True)
+                    new_segments += len(segs)
+                    downloaded_ids.add(vid)
+                    _, total_sec = sum_wav_durations(char_raw_dir, "*.wav")
+                    log.info(
+                        "[%s] Sliced direct URL %s -> %d segments (total raw: %.2f / %.2f min)",
+                        char_id,
+                        vid,
+                        len(segs),
+                        total_sec / 60.0,
+                        max_raw_min,
+                    )
+                except Exception as dl_exc:
+                    log.warning("[%s] Failed direct URL %s (%s): %s", char_id, vid, url, dl_exc)
+                finally:
+                    if sleep_sec > 0:
+                        time.sleep(sleep_sec)
+
+            # 2) Automatic YouTube search only when no direct URLs were provided (or prefer_urls_only=False).
+            if should_search:
+                for query in queries:
                     if total_sec >= (max_raw_min * 60.0 - 1.0):
                         break
-                    ok, reason = _is_valid_candidate(entry, min_dur, max_dur, exclude_keywords, seen_ids)
-                    vid = str(entry.get("id") or "").strip()
-                    title = str(entry.get("title") or vid)
-                    if not ok:
-                        log.debug("[%s] Skipping candidate %s (%s): %s", char_id, vid, title, reason)
-                        continue
-                    seen_ids.add(vid)
-                    url = entry.get("url") or f"https://www.youtube.com/watch?v={vid}"
-                    if not str(url).startswith("http"):
-                        url = f"https://www.youtube.com/watch?v={vid}"
+                    log.info("[%s] Searching YouTube: %r", char_id, query)
+                    entries = _search_candidates(
+                        query=query,
+                        max_results=max_results,
+                        cookies_from_browser=cookies_browser,
+                        extra_args=extra_args,
+                    )
+                    for entry in entries:
+                        if total_sec >= (max_raw_min * 60.0 - 1.0):
+                            break
+                        ok, reason = _is_valid_candidate(entry, min_dur, max_dur, exclude_keywords, seen_ids)
+                        vid = str(entry.get("id") or "").strip()
+                        title = str(entry.get("title") or vid)
+                        if not ok:
+                            log.debug("[%s] Skipping candidate %s (%s): %s", char_id, vid, title, reason)
+                            continue
+                        seen_ids.add(vid)
+                        url = entry.get("url") or f"https://www.youtube.com/watch?v={vid}"
+                        if not str(url).startswith("http"):
+                            url = f"https://www.youtube.com/watch?v={vid}"
 
-                    log.info("[%s] Fetching: %s (%s)", char_id, title, url)
-                    try:
-                        dl_path = _download_audio_file(
-                            video_url=str(url),
-                            video_id=vid,
-                            tmp_dir=tmp_dir,
-                            cookies_from_browser=cookies_browser,
-                            extra_args=extra_args,
-                        )
-                        remaining_sec = max(float(segment_sec), max_raw_min * 60.0 - total_sec)
-                        segs = _slice_with_ffmpeg(
-                            dl_path,
-                            char_raw_dir,
-                            vid,
-                            segment_sec=segment_sec,
-                            max_total_sec=remaining_sec,
-                        )
-                        dl_path.unlink(missing_ok=True)
-                        new_segments += len(segs)
-                        downloaded_ids.add(vid)
-                        _, total_sec = sum_wav_durations(char_raw_dir, "*.wav")
-                        log.info(
-                            "[%s] Sliced %s -> %d segments (total raw: %.2f / %.2f min)",
-                            char_id,
-                            vid,
-                            len(segs),
-                            total_sec / 60.0,
-                            max_raw_min,
-                        )
-                    except Exception as dl_exc:
-                        log.warning("[%s] Failed video %s (%s): %s", char_id, vid, url, dl_exc)
-                    finally:
-                        if sleep_sec > 0:
-                            time.sleep(sleep_sec)
+                        log.info("[%s] Fetching: %s (%s)", char_id, title, url)
+                        try:
+                            dl_path = _download_audio_file(
+                                video_url=str(url),
+                                video_id=vid,
+                                tmp_dir=tmp_dir,
+                                cookies_from_browser=cookies_browser,
+                                extra_args=extra_args,
+                            )
+                            remaining_sec = max(float(segment_sec), max_raw_min * 60.0 - total_sec)
+                            segs = _slice_with_ffmpeg(
+                                dl_path,
+                                char_raw_dir,
+                                vid,
+                                segment_sec=segment_sec,
+                                max_total_sec=remaining_sec,
+                            )
+                            dl_path.unlink(missing_ok=True)
+                            new_segments += len(segs)
+                            downloaded_ids.add(vid)
+                            _, total_sec = sum_wav_durations(char_raw_dir, "*.wav")
+                            log.info(
+                                "[%s] Sliced %s -> %d segments (total raw: %.2f / %.2f min)",
+                                char_id,
+                                vid,
+                                len(segs),
+                                total_sec / 60.0,
+                                max_raw_min,
+                            )
+                        except Exception as dl_exc:
+                            log.warning("[%s] Failed video %s (%s): %s", char_id, vid, url, dl_exc)
+                        finally:
+                            if sleep_sec > 0:
+                                time.sleep(sleep_sec)
 
             if tmp_dir.exists():
                 shutil.rmtree(tmp_dir, ignore_errors=True)
